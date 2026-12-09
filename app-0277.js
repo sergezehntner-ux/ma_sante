@@ -1097,6 +1097,7 @@ function collectAlerts(){
    if(p.itemType==='service'||p.archived)return;
    if(p.stockAlertEnabled!==false&&Number(p.stock||0)<=Number(p.threshold||0)){
      alerts.push({
+       target:'pharmacy',id:p.id,
        level:Number(p.stock||0)<=0?'critical':'warning',
        text:`${p.name}: stock ${p.stock} ${unitAbbr(p.unit)} — seuil ${p.threshold} ${unitAbbr(p.unit)}`
      });
@@ -1105,17 +1106,17 @@ function collectAlerts(){
      if(!l.expiry)return;
      const days=Math.ceil((new Date(l.expiry+'T12:00:00')-new Date(today+'T12:00:00'))/86400000);
      if(days<0){
-       alerts.push({level:'critical',text:`${p.name}: lot périmé depuis ${Math.abs(days)} jour(s) (${l.expiry})`});
+       alerts.push({target:'pharmacy',id:p.id,level:'critical',text:`${p.name}: lot périmé depuis ${Math.abs(days)} jour(s) (${l.expiry})`});
      }else if(days<=30){
-       alerts.push({level:'warning',text:`${p.name}: lot à péremption dans ${days} jour(s) (${l.expiry})`});
+       alerts.push({target:'pharmacy',id:p.id,level:'warning',text:`${p.name}: lot à péremption dans ${days} jour(s) (${l.expiry})`});
      }
    });
  });
  db.prescriptions.forEach(r=>{
    if(r.archived||!r.validUntil)return;
    const days=Math.ceil((new Date(r.validUntil+'T12:00:00')-new Date(today+'T12:00:00'))/86400000);
-   if(days<0)alerts.push({level:'critical',text:`Ordonnance expirée : ${r.validUntil}`});
-   else if(days<=30)alerts.push({level:'warning',text:`Ordonnance à renouveler dans ${days} jour(s) (${r.validUntil})`});
+   if(days<0)alerts.push({target:'prescription',id:r.id,level:'critical',text:`Ordonnance expirée : ${r.validUntil}`});
+   else if(days<=30)alerts.push({target:'prescription',id:r.id,level:'warning',text:`Ordonnance à renouveler dans ${days} jour(s) (${r.validUntil})`});
  });
  return alerts;
 }
@@ -1124,7 +1125,13 @@ function renderTodayAlerts(){
  if(!wrap||!box)return;
  const alerts=collectAlerts();
  wrap.classList.toggle('hidden',alerts.length===0);
- box.innerHTML=alerts.map(a=>`<div class="alert-item ${a.level==='critical'?'alert-critical':'alert-warning'}"><span>${esc(a.text)}</span></div>`).join('');
+ box.innerHTML=alerts.map(a=>`<div role="button" tabindex="0" style="cursor:pointer" class="alert-item ${a.level==='critical'?'alert-critical':'alert-warning'}"><span>${esc(a.text)}</span></div>`).join('');
+ [...box.children].forEach((row,i)=>{
+   const a=alerts[i];
+   const open=()=>a.target==='pharmacy'?viewPharmacy(a.id):viewPrescription(a.id);
+   row.addEventListener('click',open);
+   row.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});
+ });
 }
 
 function pharmacyTypeLabel(t,serviceType=''){
