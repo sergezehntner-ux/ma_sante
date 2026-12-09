@@ -572,9 +572,11 @@ confirmPrn.onclick=()=>{
  closeModal('prnTakeModal');document.getElementById('prnHistoryId').value='';save();renderToday();renderPharmacy();
 }
 
+function chronologicalSchedule(schedule){return (Array.isArray(schedule)?schedule:[]).filter(Boolean).slice().sort((a,b)=>String(a.time||'').localeCompare(String(b.time||'')));}
+function sortScheduleRows(){const rows=[...scheduleRows.children];rows.sort((a,b)=>{const x=a.querySelector('.stime').value,y=b.querySelector('.stime').value;return (x||'99:99').localeCompare(y||'99:99');});rows.forEach(r=>scheduleRows.appendChild(r));}
 function treatmentScheduleSummary(t,p){
  if(t.periodicity==='prn')return 'Pris au besoin';
- const sched=(t.schedule||[]).map(s=>`${s.time} ${s.qty} ${unitAbbr(p?.unit||'')}`).join(' · ');
+ const sched=chronologicalSchedule(t.schedule).map(s=>`${s.time} ${s.qty} ${unitAbbr(p?.unit||'')}`).join(' · ');
  return [sched,periodicityLabel(t),t.instruction].filter(Boolean).join(' · ');
 }
 function renderTreatments(){
@@ -596,7 +598,7 @@ function renderTreatments(){
  }).join(''):'<div class="card compact-card">Aucun traitement.</div>';
  fillProductSelect('treatmentProduct')
 }
-function addScheduleRow(time='09:00',qty=1){const d=document.createElement('div');d.className='schedule-row';d.innerHTML=`<input type="time" class="stime" value="${time}"><input type="number" class="sqty" min="0" step=".5" value="${qty}"><button class="danger">Retirer</button>`;d.querySelector('button').onclick=()=>d.remove();scheduleRows.appendChild(d)}addSchedule.onclick=()=>addScheduleRow('12:00',1)
+function addScheduleRow(time='09:00',qty=1){const d=document.createElement('div');d.className='schedule-row';d.innerHTML=`<input type="time" class="stime" value="${time}"><input type="number" class="sqty" min="0" step=".5" value="${qty}"><button class="danger">Retirer</button>`;d.querySelector('button').onclick=()=>d.remove();scheduleRows.appendChild(d);d.querySelector('.stime').addEventListener('change',sortScheduleRows);sortScheduleRows()}addSchedule.onclick=()=>addScheduleRow('12:00',1)
 function updatePeriodUI(){weeklyOptions.classList.toggle('hidden',periodicity.value!=='weekly');monthlyOptions.classList.toggle('hidden',periodicity.value!=='monthly');const interval=periodicity.value.startsWith('interval_');intervalOptions.classList.toggle('hidden',!interval);if(interval){intervalLabel.textContent=periodicity.value==='interval_days'?'Tous les combien de jours ?':periodicity.value==='interval_weeks'?'Toutes les combien de semaines ?':'Tous les combien de mois ?'}const prn=periodicity.value==='prn';scheduleRows.classList.toggle('hidden',prn);addSchedule.classList.toggle('hidden',prn)}periodicity.onchange=updatePeriodUI;reason.onchange=()=>syncOther('reason','reasonOther',true);instruction.onchange=()=>syncOther('instruction','instructionOther',true);
 function showProductInfo(){const p=pharmacyItem(treatmentProduct.value);if(!p){treatmentProductInfo?.classList.add('hidden');return}treatmentProductInfo?.classList.remove('hidden');if(treatmentProductInfo)treatmentProductInfo.innerHTML=`<strong>${esc(p.name)}</strong>${p.strength?' · '+esc(p.strength):''}<br>Unité: ${esc(p.unit)} · Stock: ${p.stock} · Péremption: ${esc(p.expiry||'—')}${p.information?'<br>'+esc(p.information):''}`}treatmentProduct.onchange=showProductInfo;
 function resetTreatment(){editId.value='';formTitle.textContent='Ajouter un traitement';fillProductSelect('treatmentProduct');treatmentProductInfo?.classList.add('hidden');dynamicSelect('reason','reasonOther','reason');dynamicSelect('instruction','instructionOther','instruction');information.value='';start.value=isoDay();end.value='';periodicity.value='daily';intervalEvery.value=2;document.querySelectorAll('.weekday').forEach(c=>c.checked=false);monthDays.value='';scheduleRows.innerHTML='';addScheduleRow();updatePeriodUI()}
@@ -609,7 +611,7 @@ document.getElementById('addOneOffTreatment').onclick=()=>{
  resetTreatment();formTitle.textContent='Ajouter un traitement isolé';start.value=day;end.value=day;periodicity.value='daily';updatePeriodUI();
  openFormWindow(treatmentFormPanel);
 };cancelEdit.onclick=()=>closeFormWindow(treatmentFormPanel);
-saveTreatment.onclick=()=>{const pid=treatmentProduct.value;if(!pid)return alert('Choisis un médicament de la Pharmacie.');const schedule=[...scheduleRows.children].map(r=>({time:r.querySelector('.stime').value,qty:Number(r.querySelector('.sqty').value||0)})).filter(x=>x.time);if(periodicity.value!=='prn'&&!schedule.length)return alert('Ajoute une heure.');const wd=[...document.querySelectorAll('.weekday:checked')].map(c=>Number(c.value)),md=monthDays.value.split(',').map(x=>Number(x.trim())).filter(x=>x>=1&&x<=31),intEvery=Math.max(1,Number(intervalEvery.value||1));if(periodicity.value==='weekly'&&!wd.length)return alert('Choisis un jour.');if(periodicity.value==='monthly'&&!md.length)return alert('Indique un jour du mois.');if(periodicity.value.startsWith('interval_')&&!start.value)return alert('Indique la date de début : elle sert de point de départ à la périodicité.');if(end.value&&start.value&&end.value<start.value)return alert('La date de fin doit être postérieure ou égale à la date de début.');const obj={id:editId.value||uid(),pharmacyId:pid,reason:selectedOrOther('reason','reasonOther'),instruction:selectedOrOther('instruction','instructionOther'),information:information.value.trim(),start:start.value,end:end.value,periodicity:periodicity.value,intervalEvery:intEvery,weekdays:wd,monthDays:md,schedule};const ix=db.treatments.findIndex(x=>x.id===obj.id);if(ix>=0)db.treatments[ix]=obj;else db.treatments.push(obj);closeFormWindow(treatmentFormPanel);save();renderAll();syncAndroidTodayAlarms()}
+saveTreatment.onclick=()=>{const pid=treatmentProduct.value;if(!pid)return alert('Choisis un médicament de la Pharmacie.');const schedule=chronologicalSchedule([...scheduleRows.children].map(r=>({time:r.querySelector('.stime').value,qty:Number(r.querySelector('.sqty').value||0)})).filter(x=>x.time));if(periodicity.value!=='prn'&&!schedule.length)return alert('Ajoute une heure.');const wd=[...document.querySelectorAll('.weekday:checked')].map(c=>Number(c.value)),md=monthDays.value.split(',').map(x=>Number(x.trim())).filter(x=>x>=1&&x<=31),intEvery=Math.max(1,Number(intervalEvery.value||1));if(periodicity.value==='weekly'&&!wd.length)return alert('Choisis un jour.');if(periodicity.value==='monthly'&&!md.length)return alert('Indique un jour du mois.');if(periodicity.value.startsWith('interval_')&&!start.value)return alert('Indique la date de début : elle sert de point de départ à la périodicité.');if(end.value&&start.value&&end.value<start.value)return alert('La date de fin doit être postérieure ou égale à la date de début.');const obj={id:editId.value||uid(),pharmacyId:pid,reason:selectedOrOther('reason','reasonOther'),instruction:selectedOrOther('instruction','instructionOther'),information:information.value.trim(),start:start.value,end:end.value,periodicity:periodicity.value,intervalEvery:intEvery,weekdays:wd,monthDays:md,schedule};const ix=db.treatments.findIndex(x=>x.id===obj.id);if(ix>=0)db.treatments[ix]=obj;else db.treatments.push(obj);closeFormWindow(treatmentFormPanel);save();renderAll();syncAndroidTodayAlarms()}
 function viewTreatment(id){
  const t=db.treatments.find(x=>x.id===id);if(!t)return;
  const p=getTreatmentProduct(t);
@@ -632,10 +634,10 @@ function viewTreatment(id){
    <div class="treatment-view-grid">
      ${rows.map(([k,v])=>`<div class="treatment-view-row"><div class="treatment-view-label">${esc(k)}</div><div class="treatment-view-value">${esc(v)}</div></div>`).join('')}
    </div>
-   ${(t.schedule||[]).length?`<div class="treatment-view-section"><h4>Posologie</h4>${t.schedule.map(s=>`<div class="treatment-view-dose"><strong>${esc(s.time)}</strong> · ${esc(s.qty)} ${esc(unitAbbr(p?.unit||''))}</div>`).join('')}</div>`:''}`;
+   ${(t.schedule||[]).length?`<div class="treatment-view-section"><h4>Posologie</h4>${chronologicalSchedule(t.schedule).map(s=>`<div class="treatment-view-dose"><strong>${esc(s.time)}</strong> · ${esc(s.qty)} ${esc(unitAbbr(p?.unit||''))}</div>`).join('')}</div>`:''}`;
  openModal('treatmentDetailModal');
 }
-function editTreatment(id){const t=db.treatments.find(x=>x.id===id);if(!t)return;resetTreatment();editId.value=t.id;formTitle.textContent='Modifier le traitement';fillProductSelect('treatmentProduct',t.pharmacyId);showProductInfo();dynamicSelect('reason','reasonOther','reason',t.reason||'');dynamicSelect('instruction','instructionOther','instruction',t.instruction||'');information.value=t.information||'';start.value=t.start||'';end.value=t.end||'';periodicity.value=t.periodicity||'daily';intervalEvery.value=Math.max(1,Number(t.intervalEvery||1));document.querySelectorAll('.weekday').forEach(c=>c.checked=(t.weekdays||[]).map(Number).includes(Number(c.value)));monthDays.value=(t.monthDays||[]).join(',');scheduleRows.innerHTML='';t.schedule.forEach(s=>addScheduleRow(s.time,s.qty));updatePeriodUI();openFormWindow(treatmentFormPanel)}function deleteTreatment(id){if(confirm('Supprimer ce traitement ?')){db.treatments=db.treatments.filter(x=>x.id!==id);save()}}
+function editTreatment(id){const t=db.treatments.find(x=>x.id===id);if(!t)return;resetTreatment();editId.value=t.id;formTitle.textContent='Modifier le traitement';fillProductSelect('treatmentProduct',t.pharmacyId);showProductInfo();dynamicSelect('reason','reasonOther','reason',t.reason||'');dynamicSelect('instruction','instructionOther','instruction',t.instruction||'');information.value=t.information||'';start.value=t.start||'';end.value=t.end||'';periodicity.value=t.periodicity||'daily';intervalEvery.value=Math.max(1,Number(t.intervalEvery||1));document.querySelectorAll('.weekday').forEach(c=>c.checked=(t.weekdays||[]).map(Number).includes(Number(c.value)));monthDays.value=(t.monthDays||[]).join(',');scheduleRows.innerHTML='';chronologicalSchedule(t.schedule).forEach(s=>addScheduleRow(s.time,s.qty));updatePeriodUI();openFormWindow(treatmentFormPanel)}function deleteTreatment(id){if(confirm('Supprimer ce traitement ?')){db.treatments=db.treatments.filter(x=>x.id!==id);save()}}
 
 const appointmentList=document.getElementById('appointmentList');
 const openAppointmentForm=document.getElementById('openAppointmentForm');
@@ -1363,7 +1365,7 @@ function buildWeekData(){
  const rows=[];
  list.forEach(t=>{
   const p=getTreatmentProduct(t)||t||{};
-  const schedule=Array.isArray(t.schedule)?t.schedule:[];
+  const schedule=chronologicalSchedule(t.schedule);
   const cells=dates.map(d=>{
    if(!appliesTreatment(t,d))return '—';
    const doses=schedule.filter(s=>s&&s.time).map(s=>`<div class="week-dose"><span class="wtime">${esc(s.time)}</span><span class="wqty">${Number(s.qty||0)} ${esc(unitAbbr(p.unit||''))}</span></div>`).join('');
@@ -3669,7 +3671,7 @@ function profilePosology(){
    if(!p||!p.name)return null;
    const posology=t.periodicity==='prn'
     ? 'Pris au besoin'
-    : (t.schedule||[]).map(s=>`${s.time} · ${s.qty} ${unitAbbr(p?.unit||'')}`).join(' · ');
+    : chronologicalSchedule(t.schedule).map(s=>`${s.time} · ${s.qty} ${unitAbbr(p?.unit||'')}`).join(' · ');
    return {medicine:p.name,posology:posology||'—'};
   })
   .filter(Boolean)
