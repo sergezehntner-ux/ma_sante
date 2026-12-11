@@ -1709,12 +1709,12 @@ function renderDep(){
  const list=depFilteredList();
  const depFiltered=!!(depFilterDate.value||depFilterContact.value||depFilterWhat.value||(depFilterText.value||'').trim());
  setListCounter('depCount',list.length,depTotal,depFiltered);
- depList.innerHTML=list.length?list.map(d=>{
+ depList.innerHTML=list.length?msDepExportListButton(list)+list.map(d=>{
   if(d.sourcePrescriptionId){
    const name=depWhoLabel(d);
-   return `<div class="card compact-card dep-row"><div class="dep-name">${esc(d.date||'—')} – ${esc(name)} – Ordonnance</div><div class="actions"><button class="secondary icon-btn" onclick="viewDepPrescription('${d.sourcePrescriptionId}')">Voir</button><button class="secondary icon-btn" onclick="editDepPrescription('${d.sourcePrescriptionId}')">Modifier</button></div></div>`;
+   return `<div class="card compact-card dep-row"><div class="dep-name">${esc(d.date||'—')} – ${esc(name)} – Ordonnance</div><div class="actions"><button class="secondary icon-btn" onclick="viewDepPrescription('${d.sourcePrescriptionId}')">Voir</button>${msDepExportButton(d)}<button class="secondary icon-btn" onclick="editDepPrescription('${d.sourcePrescriptionId}')">Modifier</button></div></div>`;
   }
-  return `<div class="card compact-card dep-row"><div><div class="dep-name">${esc(depDocumentName(d))}</div><div class="muted">${esc(d.date||'—')} · ${esc(depWhoLabel(d))} · ${esc(d.what||'—')}${d.fileName?' · '+esc(d.fileName):''}${d.text?' ; '+esc(d.text):''}</div></div><div class="actions"><button class="secondary icon-btn" onclick="viewDepDocument('${d.id}')">Voir</button><button class="secondary icon-btn" onclick="renameDepDocument('${d.id}')">Modifier</button><button class="danger icon-btn" onclick="deleteDepDocument('${d.id}')">×</button></div></div>`;
+  return `<div class="card compact-card dep-row"><div><div class="dep-name">${esc(depDocumentName(d))}</div><div class="muted">${esc(d.date||'—')} · ${esc(depWhoLabel(d))} · ${esc(d.what||'—')}${d.fileName?' · '+esc(d.fileName):''}${d.text?' ; '+esc(d.text):''}</div></div><div class="actions"><button class="secondary icon-btn" onclick="viewDepDocument('${d.id}')">Voir</button>${msDepExportButton(d)}<button class="secondary icon-btn" onclick="renameDepDocument('${d.id}')">Modifier</button><button class="danger icon-btn" onclick="deleteDepDocument('${d.id}')">×</button></div></div>`;
  }).join(''):'<div class="card compact-card muted">Aucun document DEP pour ces filtres.</div>';
 }
 // Depuis DEP ou un suivi thérapeutique, Voir ouvre directement le PDF
@@ -3837,3 +3837,36 @@ groups.forEach(g=>paginate(g.k));document.getElementById('source').remove();setT
 let alarmLastDay=isoDay();
 function refreshAlarmDay(){const day=isoDay();if(day===alarmLastDay)return;alarmLastDay=day;renderTodayAlerts();renderPharmacy();renderPrescriptions();}
 setInterval(refreshAlarmDay,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshAlarmDay()});
+
+
+// Export local des originaux DEP, sans mutation des dossiers.
+function msExportable(d){return !!(d&&(d.sourcePrescriptionId?d.fileName:d.fileKind==='pdf'||d.fileKind==='image'))}
+function msExportName(s){return String(s||'Document').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').replace(/^\.+/,'_').trim()||'Document'}
+async function msExportFile(d){
+ const rx=d.sourcePrescriptionId;const blob=rx?await pdfGet(rx):await (d.fileKind==='pdf'?pdfGet(depFileKey(d.id)):imgGet(depFileKey(d.id)));
+ if(!blob)throw Error('Fichier introuvable : '+depDocumentName(d));
+ const name=msExportName(rx?(blob.name||depDocumentName(d)+'.pdf'):(d.fileName||blob.name||depDocumentName(d)+(d.fileKind==='pdf'?'.pdf':'.'+(blob.type.split('/')[1]||'img'))));
+ return new File([blob],name,{type:blob.type||d.mime||(rx?'application/pdf':'application/octet-stream')});
+}
+async function msExportZip(files){
+ const enc=new TextEncoder(),parts=[],central=[],used=new Set();let offset=0,cs=0;
+ const crc=a=>{let c=0xffffffff;for(const b of a){c^=b;for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0)}return (c^0xffffffff)>>>0};
+ const header=n=>{const a=new Uint8Array(n),v=new DataView(a.buffer);return {a,s:(p,x)=>v.setUint16(p,x,true),l:(p,x)=>v.setUint32(p,x,true)}};
+ if(files.length>65535)throw Error('Trop de fichiers.');
+ for(const f of files){let name=f.name,k=2;while(used.has(name.toLowerCase())){const i=f.name.lastIndexOf('.');name=(i>0?f.name.slice(0,i):f.name)+' ('+k+++')'+(i>0?f.name.slice(i):'')}used.add(name.toLowerCase());const n=enc.encode(name),b=new Uint8Array(await f.arrayBuffer()),c=crc(b);if(offset+b.length+n.length+30>0xffffffff)throw Error('ZIP trop volumineux.');const h=header(30);h.l(0,0x04034b50);h.s(4,20);h.s(6,2048);h.s(12,33);h.l(14,c);h.l(18,b.length);h.l(22,b.length);h.s(26,n.length);parts.push(h.a,n,b);const z=header(46);z.l(0,0x02014b50);z.s(4,20);z.s(6,20);z.s(8,2048);z.s(14,33);z.l(16,c);z.l(20,b.length);z.l(24,b.length);z.s(28,n.length);z.l(42,offset);central.push(z.a,n);cs+=46+n.length;offset+=30+n.length+b.length;}
+ if(offset+cs+22>0xffffffff)throw Error('ZIP trop volumineux.');const e=header(22);e.l(0,0x06054b50);e.s(8,files.length);e.s(10,files.length);e.l(12,cs);e.l(16,offset);return new Blob([...parts,...central,e.a],{type:'application/zip'});
+}
+function msExportDownload(file,name){const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+function msOpenDocumentExport(ids,title='DEP') {ensureDepAccess(()=>{
+ const entries=depAllEntries().filter(d=>ids.includes(d.id)&&msExportable(d));if(!entries.length)return alert('Aucun fichier original à exporter.');
+ const dlg=document.createElement('dialog');dlg.style.cssText='width:min(94vw,720px);max-height:85vh;border:1px solid #aaa;border-radius:12px;padding:16px;color:inherit;background:var(--card,#fff)';
+ const el=(tag,txt)=>{const x=document.createElement(tag);x.textContent=txt;return x};const btn=(txt,fn)=>{const x=el('button',txt);x.type='button';x.className='secondary';x.onclick=fn;return x};
+ const heading=el('h3','Exporter – '+title),hint=el('p','Sélectionner les fichiers originaux. Les documents du DEP restent inchangés.'),list=el('div',''),status=el('p','');status.setAttribute('role','status');list.style.cssText='max-height:45vh;overflow:auto';const checks=[];let prepared=[],zip=null,serial=0;const zipName=msExportName(title)+'_'+isoDay()+'.zip';
+ const download=btn('Télécharger',()=>{if(!depUnlocked)return dlg.close();if(prepared.length===1)msExportDownload(prepared[0],prepared[0].name);else if(zip)msExportDownload(zip,zipName)});
+ const share=btn('Partager',async()=>{if(!depUnlocked)return dlg.close();let files=prepared;if(!navigator.canShare?.({files})&&zip)files=[new File([zip],zipName,{type:'application/zip'})];if(!navigator.canShare?.({files})||!navigator.share){status.textContent='Partage indisponible : utilise Télécharger.';return}try{await navigator.share({files})}catch(e){if(e.name!=='AbortError')status.textContent='Partage impossible : utilise Télécharger.'}});
+ async function prepare(){const seq=++serial;prepared=[];zip=null;download.disabled=share.disabled=true;const selected=entries.filter((_,i)=>checks[i].checked);status.textContent=selected.length?'Préparation de '+selected.length+' fichier(s)…':'Aucun fichier sélectionné.';if(!selected.length)return;try{const files=[];for(const d of selected)files.push(await msExportFile(d));const archive=files.length>1?await msExportZip(files):null;if(seq!==serial||!dlg.open||!depUnlocked)return;prepared=files;zip=archive;download.disabled=false;share.disabled=!navigator.share||!(navigator.canShare?.({files})||(zip&&navigator.canShare?.({files:[new File([zip],zipName,{type:'application/zip'})]})));status.textContent=files.length+' fichier(s) prêt(s).'+(share.disabled?' Partage direct indisponible : téléchargement possible.':'');}catch(e){if(seq===serial)status.textContent=e.message||'Export impossible.'}}
+ for(const d of entries){const label=el('label','');label.style.cssText='display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #ddd';const c=document.createElement('input');c.type='checkbox';c.checked=entries.length===1;c.style.width='auto';c.onchange=prepare;checks.push(c);label.append(c,el('span',[d.date,depWhoLabel(d),d.what,d.fileName].filter(Boolean).join(' · ')));list.append(label)}
+ const all=btn('Tout sélectionner',()=>{const on=!checks.every(c=>c.checked);checks.forEach(c=>c.checked=on);prepare()});const close=btn('Fermer',()=>dlg.close());const actions=el('div','');actions.style.cssText='display:flex;gap:6px;flex-wrap:wrap';actions.append(download,share,close);dlg.append(heading,hint,all,list,status,actions);dlg.addEventListener('close',()=>{serial++;prepared=[];zip=null;dlg.remove()});document.body.append(dlg);dlg.showModal();prepare();
+ })}
+function msDepExportButton(d){return msExportable(d)?`<button class="secondary icon-btn" onclick="msOpenDocumentExport([this.dataset.exportId])" data-export-id="${esc(d.id)}">Exporter</button>`:''}
+function msDepExportListButton(list){return list.some(msExportable)?'<div class="actions"><button class="secondary" onclick="msOpenDocumentExport(depFilteredList().map(d=>d.id))">Choix multiples · Exporter</button></div>':''}
