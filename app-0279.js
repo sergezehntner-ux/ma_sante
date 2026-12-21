@@ -727,7 +727,7 @@ function measureCardHtml(m,nextDay,kind='activity'){
   const viewBtn=kind==='appointment'?`<button class="secondary icon-btn" onclick="viewAppointment('${m.id}')">Voir</button>`:'';
   const pharmacyText=kind==='appointment'?'':(linked?' · Pharmacie: '+esc(linked.name):'');
   const caseLabel=kind==='appointment'&&m.therapeuticCaseId?msNatureCases().find(x=>x.id===m.therapeuticCaseId)?.name||'Dossier introuvable':'';
-  return `<div class="card compact-card measure-row"><div><strong>${esc(m.type)}</strong>${m.appointment?' <span class="badge">Rendez-vous</span>':''}${overdue?' <span class="badge warning">En retard</span>':''}<div class="muted">${esc(m.time||'')} · ${esc(m.unit||'')} · ${esc(periodicityLabel(m))}${dateText}${m.start?' · du '+esc(fmtDate(m.start)):''}${m.end?' au '+esc(fmtDate(m.end)):''}${who?' · '+esc(who):''}${pharmacyText}${m.info?' · '+esc(m.info):''}</div></div><div class="actions">${viewBtn}<button class="secondary icon-btn" onclick="${editFn}('${m.id}')">Modifier</button><button class="danger icon-btn" onclick="${deleteFn}('${m.id}')">×</button></div></div>`;
+  return `<div class="card compact-card measure-row"><div><strong>${esc(m.type)}</strong>${m.appointment?' <span class="badge">Rendez-vous</span>':''}${overdue?' <span class="badge warning">En retard</span>':''}<div class="muted">${esc(m.time||'')} · ${esc(m.unit||'')} · ${esc(periodicityLabel(m))}${dateText}${m.start?' · du '+esc(fmtDate(m.start)):''}${m.end?' au '+esc(fmtDate(m.end)):''}${who?' · '+esc(who):''}${pharmacyText}${m.info?' · '+esc(m.info):''}</div></div><div class="actions">${viewBtn}<button class="secondary icon-btn" onclick="${editFn}('${m.id}')">Modifier</button>${kind==='appointment'?`<button class="secondary icon-btn" onclick="copyAppointment('${m.id}')">Copier</button>`:''}<button class="danger icon-btn" onclick="${deleteFn}('${m.id}')">×</button></div></div>`;
 }
 function scheduledMeasures(appointment){
  const today=isoDay();
@@ -828,6 +828,32 @@ function viewAppointment(id){
  openModal('contactAppointmentDetailModal');
 }
 function editAppointment(id){editMeasure(id);measureFormTitle.textContent='Modifier le rendez-vous'}
+// Copie unitaire : aucun identifiant ni historique du rendez-vous source.
+function copyAppointment(id,contactId='',kind='planned'){
+ const h=kind==='history'?(db.measureHistory||[]).find(x=>x.id===id):null;
+ const m=(db.measures||[]).find(x=>x.id===(h?h.definitionId:id));
+ if(!h&&(!m||!m.appointment))return;
+ if(h&&!contactId)return;
+ resetMeasure();
+ const source=m||h;
+ dynamicSelect('measureType','measureTypeOther','measureType',h?.type||source.type);
+ dynamicSelect('measureUnit','measureUnitOther','unit',h?.unit||source.unit);
+ measureInfo.value=m?.info||'';
+ measurePeriodicity.value='once';
+ measureOnceDate.value='';
+ measureTime.value=h?.time||source.time||'08:00';
+ measureAppointment.checked=true;
+ refreshMeasureCaseLink(m?.therapeuticCaseId||'');
+ measureAlarmOffsetEnabled.checked=!!m?.alarmOffsetEnabled;
+ measureAlarmOffsetMinutes.value=String(Math.max(1,Number(m?.alarmOffsetMinutes||60)));
+ measurePreparationDraft=normalizePreparation(h?.preparation||m?.preparation);
+ fillMeasurePrescriber(contactId||source.prescriberContactId||'');
+ // Ne pas recopier un lien de consommation de stock d'une séance passée.
+ measureFormTitle.textContent='Copier le rendez-vous';
+ updateMeasurePeriod();updateMeasureAppointmentUI();
+ if(contactId){closeModal('contactAppointmentDetailModal');closeModal('contactDetailModal');}
+ openFormWindow(measureFormPanel);
+}
 function deleteAppointment(id){if(confirm('Supprimer ce rendez-vous ?')){db.measures=db.measures.filter(x=>x.id!==id);save();renderAll();syncAndroidTodayAlarms()}}
 
 function openMeasureTake(id,day=selectedDay()){const m=db.measures.find(x=>x.id===id);if(!m)return;measureDefinitionId.value=id;measureModalTitle.textContent=m.type;measureValue.value='';measureDate.value=day;measureActualTime.value=currentTime();measureNote.value='';openModal('measureModal')}
@@ -1020,7 +1046,7 @@ function contactAppointments(c){
 function contactAppointmentsHtml(c){
  const list=contactAppointments(c);
  if(!list.length)return '<div class="top-gap muted">Aucun rendez-vous ou consultation enregistré pour ce contact.</div>';
- return `<div class="top-gap"><h4>Consultations / rendez-vous</h4><button class="secondary" onclick="msContactAppointmentExport('${c.id}')">Choix multiples · Exporter</button>${list.map(a=>`<div class="card compact-card"><div class="title-row"><div><strong>${esc(a.type)}</strong> <span class="badge">${esc(a.status)}</span><div class="muted">${esc(fmtDate(a.date)||a.date||'—')}${a.time?' · '+esc(a.time):''}</div></div><div class="actions"><button class="secondary icon-btn" onclick="viewContactAppointment('${c.id}','${a.kind}','${a.id}')">Voir</button>${a.kind==='history'?`<button class="secondary icon-btn" onclick="editConfirmedAppointment('${c.id}','${a.id}')">Modifier</button>`:''}<button class="secondary icon-btn" onclick="msContactAppointmentExport('${c.id}','${a.kind}','${a.id}')">Exporter</button></div></div></div>`).join('')}</div>`;
+ return `<div class="top-gap"><h4>Consultations / rendez-vous</h4><button class="secondary" onclick="msContactAppointmentExport('${c.id}')">Choix multiples · Exporter</button>${list.map(a=>`<div class="card compact-card"><div class="title-row"><div><strong>${esc(a.type)}</strong> <span class="badge">${esc(a.status)}</span><div class="muted">${esc(fmtDate(a.date)||a.date||'—')}${a.time?' · '+esc(a.time):''}</div></div><div class="actions"><button class="secondary icon-btn" onclick="viewContactAppointment('${c.id}','${a.kind}','${a.id}')">Voir</button>${a.kind==='history'?`<button class="secondary icon-btn" onclick="editConfirmedAppointment('${c.id}','${a.id}')">Modifier</button>`:''}<button class="secondary icon-btn" onclick="copyAppointment('${a.id}','${c.id}','${a.kind}')">Copier</button><button class="secondary icon-btn" onclick="msContactAppointmentExport('${c.id}','${a.kind}','${a.id}')">Exporter</button></div></div></div>`).join('')}</div>`;
 }
 function viewContactAppointment(contactId,kind,id){
  const c=(db.contacts||[]).find(x=>x.id===contactId);if(!c)return;
