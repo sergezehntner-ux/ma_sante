@@ -820,7 +820,7 @@ function viewAppointment(id){
  const m=(db.measures||[]).find(x=>x.id===id);if(!m)return;
  let c=(db.contacts||[]).find(x=>x.id===m.prescriberContactId);
  if(!c){const who=measurePrescriberLabel(m);c=(db.contacts||[]).find(x=>contactDisplayName(x)===who)}
- if(c){viewContactAppointment(c.id,'planned',m.id);return}
+ if(c){const h=m.periodicity==='once'?(db.measureHistory||[]).find(h=>h.definitionId===m.id&&h.date===m.onceDate):null;viewContactAppointment(c.id,h?'history':'planned',h?h.id:m.id);return}
  const day=nextMeasureOccurrence(m,isoDay())||m.onceDate||m.start||'';
  const p=normalizePreparation(m.preparation);
  contactAppointmentDetailTitle.textContent=m.type||'Rendez-vous';
@@ -841,7 +841,7 @@ function copyAppointment(id,contactId='',kind='planned'){
  measureInfo.value=m?.info||'';
  measurePeriodicity.value='once';
  measureOnceDate.value='';
- measureTime.value=h?.time||source.time||'08:00';
+ measureTime.value=m?.time||h?.time||source.time||'08:00';
  measureAppointment.checked=true;
  refreshMeasureCaseLink(m?.therapeuticCaseId||'');
  measureAlarmOffsetEnabled.checked=!!m?.alarmOffsetEnabled;
@@ -1034,7 +1034,11 @@ function contactAppointments(c){
    const day=nextMeasureOccurrence(m,today)||m.onceDate||m.start||'';
    return {kind:'planned',id:m.id,definitionId:m.id,type:m.type||'Rendez-vous',date:day,time:m.time||'',status:'Planifié'};
   });
- const all=[...planned,...histories];
+ // Une confirmation et sa définition représentent la même occurrence.
+ const all=[...planned.filter(a=>!histories.some(h=>h.definitionId===a.id&&h.date===a.date)),...histories.map(h=>{
+  const m=(db.measures||[]).find(x=>x.id===h.definitionId);
+  return {...h,plannedTime:m&&appliesMeasure(m,h.date)?m.time||'':''};
+ })];
  // Chronologie unique, sans regroupement par statut : plus récent d'abord.
  return all.sort((a,b)=>{
   const ak=(a.date||'')+'T'+(a.time||'00:00'),bk=(b.date||'')+'T'+(b.time||'00:00');
@@ -1046,7 +1050,7 @@ function contactAppointments(c){
 function contactAppointmentsHtml(c){
  const list=contactAppointments(c);
  if(!list.length)return '<div class="top-gap muted">Aucun rendez-vous ou consultation enregistré pour ce contact.</div>';
- return `<div class="top-gap"><h4>Consultations / rendez-vous</h4><button class="secondary" onclick="msContactAppointmentExport('${c.id}')">Choix multiples · Exporter</button>${list.map(a=>`<div class="card compact-card"><div class="title-row"><div><strong>${esc(a.type)}</strong> <span class="badge">${esc(a.status)}</span><div class="muted">${esc(fmtDate(a.date)||a.date||'—')}${a.time?' · '+esc(a.time):''}</div></div><div class="actions"><button class="secondary icon-btn" onclick="viewContactAppointment('${c.id}','${a.kind}','${a.id}')">Voir</button>${a.kind==='history'?`<button class="secondary icon-btn" onclick="editConfirmedAppointment('${c.id}','${a.id}')">Modifier</button>`:''}<button class="secondary icon-btn" onclick="copyAppointment('${a.id}','${c.id}','${a.kind}')">Copier</button><button class="secondary icon-btn" onclick="msContactAppointmentExport('${c.id}','${a.kind}','${a.id}')">Exporter</button></div></div></div>`).join('')}</div>`;
+ return `<div class="top-gap"><h4>Consultations / rendez-vous</h4><button class="secondary" onclick="msContactAppointmentExport('${c.id}')">Choix multiples · Exporter</button>${list.map(a=>`<div class="card compact-card"><div class="title-row"><div><strong>${esc(a.type)}</strong> <span class="badge">${esc(a.status)}</span><div class="muted">${esc(fmtDate(a.date)||a.date||'—')}${a.plannedTime?' · Prévu '+esc(a.plannedTime)+' · Confirmé '+esc(a.time||'—'):(a.time?' · '+esc(a.time):'')}</div></div><div class="actions"><button class="secondary icon-btn" onclick="viewContactAppointment('${c.id}','${a.kind}','${a.id}')">Voir</button>${a.kind==='history'?`<button class="secondary icon-btn" onclick="editConfirmedAppointment('${c.id}','${a.id}')">Modifier</button>`:''}<button class="secondary icon-btn" onclick="copyAppointment('${a.id}','${c.id}','${a.kind}')">Copier</button><button class="secondary icon-btn" onclick="msContactAppointmentExport('${c.id}','${a.kind}','${a.id}')">Exporter</button></div></div></div>`).join('')}</div>`;
 }
 function viewContactAppointment(contactId,kind,id){
  const c=(db.contacts||[]).find(x=>x.id===contactId);if(!c)return;
@@ -1057,14 +1061,15 @@ function viewContactAppointment(contactId,kind,id){
   a={type:m.type||'Rendez-vous',date:day,time:m.time||'',status:'Planifié',periodicity:periodicityLabel(m),alarm:m.alarmOffsetEnabled?`${Math.max(1,Number(m.alarmOffsetMinutes||60))} min avant`:'À l’heure prévue',info:m.info||'',note:'',preparation:normalizePreparation(m.preparation)};
  }else{
   const h=(db.measureHistory||[]).find(x=>x.id===id);if(!h)return;
-  a={type:h.type||'Consultation',date:h.date||'',time:h.time||'',status:'Confirmé',periodicity:'—',alarm:'—',info:'',note:h.note||'',preparation:normalizePreparation(h.preparation)};
+  const def=(db.measures||[]).find(m=>m.id===h.definitionId);
+  a={plannedTime:def&&appliesMeasure(def,h.date)?def.time:'',type:h.type||'Consultation',date:h.date||'',time:h.time||'',status:'Confirmé',periodicity:'—',alarm:'—',info:'',note:h.note||'',preparation:normalizePreparation(h.preparation)};
  }
  contactAppointmentDetailTitle.textContent=a.type;
  contactAppointmentDetailBody.innerHTML=`<div><span class="badge">${esc(a.status)}</span></div>
  <div class="contact-detail-grid top-gap"><strong>Contact</strong><span>${esc(contactCombinedName(c))}</span>
  <strong>Adresse</strong><span>${esc([c.address,[c.zip,c.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')||'—')}</span>
  <strong>Téléphone</strong><span>${esc(c.phone||'—')}</span><strong>Mobile</strong><span>${esc(c.mobile||'—')}</span>
- <strong>Date</strong><span>${esc(fmtDate(a.date)||a.date||'—')}</span><strong>Heure</strong><span>${esc(a.time||'—')}</span>
+ <strong>Date</strong><span>${esc(fmtDate(a.date)||a.date||'—')}</span>${a.plannedTime?`<strong>Heure prévue</strong><span>${esc(a.plannedTime)}</span>`:''}<strong>${a.status==='Confirmé'?'Heure de confirmation':'Heure'}</strong><span>${esc(a.time||'—')}</span>
  <strong>Périodicité</strong><span>${esc(a.periodicity||'—')}</span><strong>Alarme</strong><span>${esc(a.alarm||'—')}</span>
  <strong>Informations</strong><span>${esc(a.info||'—')}</span><strong>Notes</strong><span>${esc(a.note||'—')}</span></div>
  ${preparationHasContent(a.preparation)?`<div class="card compact-card top-gap"><h4>Préparation de la consultation</h4><div class="contact-detail-grid"><strong>Pourquoi cette consultation ?</strong><span>${esc(a.preparation.reason||'—')}</span><strong>Questions à poser</strong><span style="white-space:pre-wrap">${esc(a.preparation.questions||'—')}</span><strong>À apporter / à montrer</strong><span style="white-space:pre-wrap">${esc(a.preparation.bring||'—')}</span><strong>Notes et remarques</strong><span style="white-space:pre-wrap">${esc(a.preparation.notes||'—')}</span></div></div>`:''}
@@ -3438,14 +3443,12 @@ function androidAlarmTimestamps7Days(){
  }
 
  function appointmentOccurrenceConfirmed(m,day){
-  return (db.measureHistory||[]).some(h=>h.definitionId===m.id&&h.date===day&&(
-   h.appointment===true||h.value==='Effectué'
-  ));
+  return (db.measureHistory||[]).some(h=>h.definitionId===m.id&&h.date===day);
  }
 
  // On examine aussi le 8e jour : un rendez-vous tôt ce jour-là peut avoir
  // son alarme décalée dans les 7 prochains jours.
- for(let offset=0;offset<=7;offset++){
+ for(let offset=-1;offset<=7;offset++){
   const date=new Date(now.getFullYear(),now.getMonth(),now.getDate()+offset,12,0,0,0);
   const day=localIsoDay(date);
 
@@ -3454,7 +3457,7 @@ function androidAlarmTimestamps7Days(){
    .forEach(t=>(t.schedule||[]).forEach(s=>addAlarm(day,s.time,0)));
 
   (db.measures||[])
-   .filter(m=>appliesMeasure(m,day)&&!measureIsCompletedOneTimeAppointment(m))
+   .filter(m=>appliesMeasure(m,day)&&!measureIsCompletedOneTimeAppointment(m)&&!(m.appointment&&appointmentOccurrenceConfirmed(m,day)))
    .forEach(m=>{
     const minutes=(m.appointment&&m.alarmOffsetEnabled)?Math.max(1,Number(m.alarmOffsetMinutes||60)):0;
     addAlarm(day,m.time||'',minutes);
@@ -3471,17 +3474,14 @@ function androidAlarmTimestamps7Days(){
 function syncAndroidTodayAlarms(){
  try{
   const ats=androidAlarmTimestamps7Days();
-  if(!ats.length){
-   if(lastDeviceAction)lastDeviceAction.textContent='Alarmes Android : aucune heure à programmer sur 7 jours';
-   return false;
-  }
+  // Envoyer aussi une liste vide : le bridge doit remplacer les alarmes précédentes.
 
   // Une seule navigation vers MaSanteBridge. Ma Santé envoie uniquement
   // les timestamps exacts des 7 prochains jours, déjà dédupliqués par date/heure/minute.
   const payload=encodeURIComponent(ats.join(','));
   const url=`masante://alarm?ats=${payload}`;
 
-  if(lastDeviceAction)lastDeviceAction.textContent=`Alarmes Android : ${ats.length} horaire(s) sur 7 jours`;
+  if(lastDeviceAction)lastDeviceAction.textContent=`Alarmes Android : ${ats.length} horaire(s) transmis sur 7 jours`;
 
   const link=document.createElement('a');
   link.href=url;
@@ -3904,7 +3904,7 @@ function msContactDepExport(id){const c=db.contacts.find(x=>x.id===id);if(c)msOp
 function msContactAppointmentExport(id,kind,aid){const c=db.contacts.find(x=>x.id===id);if(!c)return;const entries=contactAppointments(c).filter(a=>!kind||(a.kind===kind&&a.id===aid));if(!entries.length)return alert('Aucun rendez-vous à exporter.');msOpenExportDialog(entries,'Rendez-vous - '+contactDisplayName(c),a=>msAppointmentPdf(c,a),a=>[a.date,a.time,a.type,a.status].join(' · '),()=>true);}
 function msAppointmentPdf(c,a){
  const m=a.kind==='planned'?(db.measures||[]).find(x=>x.id===a.id):(db.measureHistory||[]).find(x=>x.id===a.id);if(!m)throw Error('Rendez-vous introuvable.');const p=normalizePreparation(m.preparation);
- const fields=[['Rendez-vous',a.type],['Statut',a.status],['Date',a.date],['Heure',a.time],['Contact',contactCombinedName(c)],['Spécialité',c.specialty],['Adresse',[c.address,c.zip,c.city].filter(Boolean).join(' ')],['Téléphone',c.phone],['Mobile',c.mobile],['Informations',m.info],['Notes',m.note],['Pourquoi cette consultation ?',p.reason],['Questions à poser',p.questions],['À apporter / à montrer',p.bring],['Notes et remarques',p.notes]];
+ const fields=[['Rendez-vous',a.type],['Statut',a.status],['Date',a.date],['Heure prévue',a.plannedTime],['Heure',a.time],['Contact',contactCombinedName(c)],['Spécialité',c.specialty],['Adresse',[c.address,c.zip,c.city].filter(Boolean).join(' ')],['Téléphone',c.phone],['Mobile',c.mobile],['Informations',m.info],['Notes',m.note],['Pourquoi cette consultation ?',p.reason],['Questions à poser',p.questions],['À apporter / à montrer',p.bring],['Notes et remarques',p.notes]];
  const lines=[];for(const [k,v] of fields){if(!v)continue;for(const raw of (k+' : '+v).split(/\r?\n/)){let line=raw;while(line.length>85){let cut=line.lastIndexOf(' ',85);if(cut<1)cut=85;lines.push(line.slice(0,cut));line=line.slice(cut).trimStart()}lines.push(line)}lines.push('')}
  const hex=t=>Array.from(t.normalize('NFC'),ch=>{const n=ch.codePointAt(0);const map={'’':146,'‘':145,'“':147,'”':148,'–':150,'—':151,'œ':156,'Œ':140,'€':128,'…':133};return (map[ch]??(n>=32&&n<=255?n:63)).toString(16).padStart(2,'0')}).join('');
  const objects=['','<< /Type /Catalog /Pages 2 0 R >>','','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'];const kids=[];
